@@ -30,7 +30,16 @@ export const POST=teamRoute(async(u,req)=>{
   const previous:WeekTimes=old?JSON.parse(old.daysJson):{};
   const changes:string[]=[];
   for(const [d,t] of Object.entries(days)){
-   if(old&&d<=today&&JSON.stringify(t)!==JSON.stringify(previous[d]))throw new TeamError('Only future dates can be edited. Ask admin for a current or past attendance correction.');
+   const changed=!!old&&JSON.stringify(t)!==JSON.stringify(previous[d]);
+   if(old&&d<today&&changed)throw new TeamError('Past dates cannot be edited. Ask admin for an attendance correction.');
+   if(old&&d===today&&changed){
+    const [record,arrival]=await Promise.all([
+     tx.attendanceRecord.findUnique({where:{userId_workDate:{userId:u.id,workDate:d}},select:{clockInAt:true}}),
+     tx.arrivalAttempt.findUnique({where:{userId_workDate:{userId:u.id,workDate:d}}}),
+    ]);
+    if(record?.clockInAt||arrival)throw new TeamError('Today’s shift is locked after an arrival is recorded. Ask admin for an attendance correction.',409);
+    if(previous[d]&&t.start>previous[d].start)throw new TeamError('For today, you can move your shift earlier when called in early. A later start needs admin review.',409);
+   }
    if(d<WEEKLY_SCHEDULE_FROM||d<today)continue;
    if(!old||t.start!==previous[d]?.start||t.end!==previous[d]?.end)changes.push(`${d}: ${previous[d]?`${previous[d].start}-${previous[d].end} -> `:''}${t.start}-${t.end}`);
   }

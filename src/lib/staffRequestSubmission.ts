@@ -29,7 +29,7 @@ export async function submitStaffRequest(u: User, b: Record<string, unknown>, as
     throw new TeamError(
       "Corrections must be between your join date and today.",
     );
-  if (kind === "SHIFT_CHANGE" && weeklyApplies(fromDate)) throw new TeamError("Use My weekly schedule on the Today page to change future dates. Ask admin for a current or past attendance correction.");
+  if (kind === "SHIFT_CHANGE" && weeklyApplies(fromDate)) throw new TeamError("Use My weekly schedule on the Today page to change future dates or move today's shift earlier before a clock-in or recorded arrival. Ask admin for later same-day or past changes.");
   if (kind === "LEAVE" && fromDate < todayWorkDate())
     throw new TeamError("Leave requests must start today or later.");
   if (kind === "LATE_ARRIVAL" && (!(await effectiveSchedule(prisma, u, fromDate)) || fromDate < todayWorkDate() || Date.parse(fromDate) - Date.parse(todayWorkDate()) > 365 * 86400000))

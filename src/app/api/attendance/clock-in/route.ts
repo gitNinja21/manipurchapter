@@ -51,7 +51,7 @@ async function handlePost(req: NextRequest) {
   if(await workDayMode(prisma,workDate)==="PAID_OFF")return NextResponse.json({error:"The restaurant is closed on this date. Paid-off rules apply."},{status:403});
   const schedule = await effectiveSchedule(prisma, user, workDate);
   if ((weeklyApplies(workDate) || scheduleVersion(user,workDate) || user.weeklyScheduleJson || user.masterScheduleJson) && !schedule) return NextResponse.json({error: "You have no scheduled shift today. Ask your admin to assign one."}, {status: 403});
-  if (schedule && now < schedule.opens) return NextResponse.json({error: "Clock-in opens 15 minutes before your scheduled start. For an earlier start, submit a shift-change request and obtain admin approval; same-day requests are allowed."}, {status: 403});
+  if (schedule && now < schedule.opens) return NextResponse.json({error: "Clock-in opens 15 minutes before your scheduled start. If you were called in early, move today's shift earlier in My weekly schedule, save it, then try again."}, {status: 403});
   const leave = await prisma.staffRequest.findFirst({where: {userId: user.id, kind: "LEAVE", status: "APPROVED", fromDate: {lte: workDate}, toDate: {gte: workDate}}});
   if (leave) return NextResponse.json({error: "You have approved leave today. Ask your manager to resolve this before clock-in."}, {status: 409});
   const open = await prisma.attendanceRecord.findFirst({where: {userId: user.id, clockInAt: {not: null}, clockOutAt: null}});
