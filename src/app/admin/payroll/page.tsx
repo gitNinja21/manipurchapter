@@ -80,6 +80,10 @@ export default function PayrollPage() {
     } catch (e) { setPdfError(e instanceof Error ? e.message : "Could not create PDF. Please retry."); }
     finally { setPdfBusy(null); }
   }
+  function viewPdf(userId: string) {
+    const params = new URLSearchParams({ ...range, userId, inline: "1" });
+    window.open(`/api/admin/payroll/pdf?${params}`, "_blank", "noopener,noreferrer");
+  }
   function download() {
     const headers = [
       "Employee",
@@ -305,10 +309,16 @@ export default function PayrollPage() {
                       {money(s.salaryRs)}
                     </td>
                     <td className="px-5 py-4">
-                      <button className="admin-button whitespace-nowrap" disabled={pdfBusy !== null || loading || !!error}
-                        onClick={()=>downloadPdf(s.userId)} aria-label={`Download payroll PDF for ${s.name}`}>
-                        {pdfBusy===s.userId ? "Creating PDF…" : "Download PDF"}
-                      </button>
+                      <div className="flex flex-wrap gap-2">
+                        <button className="admin-button whitespace-nowrap" disabled={pdfBusy !== null || loading || !!error}
+                          onClick={()=>viewPdf(s.userId)} aria-label={`View payroll PDF for ${s.name}`}>
+                          View PDF
+                        </button>
+                        <button className="admin-button whitespace-nowrap" disabled={pdfBusy !== null || loading || !!error}
+                          onClick={()=>downloadPdf(s.userId)} aria-label={`Download payroll PDF for ${s.name}`}>
+                          {pdfBusy===s.userId ? "Creating PDF…" : "Download PDF"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                   {expanded === s.userId && (

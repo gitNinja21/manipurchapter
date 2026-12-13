@@ -15,5 +15,7 @@ export async function GET(req:NextRequest) {
  if(!stats)return NextResponse.json({error:"Employee not found."},{status:404});
  const bytes=await createPayrollPdf(stats,from,to);
  const code=stats.employeeCode.replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,60)||'employee';
- return new NextResponse(Buffer.from(bytes),{headers:{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="Manipur-Chapter-${code}-${from}-to-${to}.pdf"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+ const filename=`Manipur-Chapter-${code}-${from}-to-${to}.pdf`;
+ const disposition=q.get('inline')==='1'?'inline':'attachment';
+ return new NextResponse(Buffer.from(bytes),{headers:{'Content-Type':'application/pdf','Content-Disposition':`${disposition}; filename="${filename}"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 }
