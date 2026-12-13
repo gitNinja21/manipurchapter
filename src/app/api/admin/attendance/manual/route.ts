@@ -115,7 +115,7 @@ export const POST = teamRoute(async (u, req) => {
       })
     )
       throw new TeamError(
-        "This date has approved leave. Resolve the leave before adding attendance.",
+        "This date has approved leave. Go to Team space → Requests → Approved, cancel the leave with a reason, then retry this attendance correction.",
         409,
       );
     const data = {missingPunchWaived:b.waiveMissingPunch === true,clockInAt,clockOutAt,...(employee.flexibleNineHours?flexibleNineSnapshot(workDate):hourlySnapshot(unpaid)),approvalStatus:"PENDING"};

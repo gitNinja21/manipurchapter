@@ -235,6 +235,14 @@ function RequestCard({
       {r.kind === "EXTRA_TIME" && r.extraTimeCutoff && <p className="text-sm font-medium">Extra-time threshold: {formatIstDateTime(new Date(r.extraTimeCutoff))}</p>}
       {r.kind === "EXTRA_TIME" && <p className="text-sm text-foreground/60">Extra-time review has been retired. Eligible extra hours count automatically. Past rejections remain in effect unless attendance is corrected.</p>}
       <ErrorNotice error={action.error} />
+      {admin && r.status==="APPROVED" && <div className="space-y-3 border-t border-border pt-3">
+        <p className="text-sm">Cancel this approval and safely reverse the changes it applied. This cancels the whole request ({formatWorkDate(r.fromDate)}{r.toDate!==r.fromDate?` to ${formatWorkDate(r.toDate)}`:""}). For leave, you can then enter the actual attendance. Later changes will not be overwritten.</p>
+        <label className="block text-sm">Cancellation reason<input className="input mt-1" value={note} onChange={e=>setNote(e.target.value)} maxLength={1000} placeholder="Explain why this approval should be cancelled"/></label>
+        <button className="admin-button" disabled={action.busy||!note.trim()} onClick={()=>{
+          if(!window.confirm(`Cancel approved ${r.kind.replaceAll("_"," ").toLowerCase()} request for ${r.user.name}, ${r.fromDate} to ${r.toDate}? All dates in this request will be cancelled.`))return;
+          void action.run(()=>api(`/api/team/requests/${r.id}`,"PATCH",{status:"CANCELLED",reviewNote:note}));
+        }}>{action.busy?"Cancelling…":"Cancel approved request"}</button>
+      </div>}
       {r.status === "PENDING" && r.kind !== "EXTRA_TIME" &&
         (admin ? (
           <div className="space-y-2">

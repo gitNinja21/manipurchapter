@@ -1,3 +1,5 @@
+import {cancelApprovedRequest} from "@/lib/cancelApprovedRequest";
+import {requestEffectSnapshot} from "@/lib/requestApprovalUndo";
 import {weeklyApplies} from "@/lib/weeklySchedulePolicy";
 import { approveLocationFallback } from "@/lib/locationFallback";
 import { lateClockOutRule } from "@/lib/attendanceTime";
@@ -40,6 +42,10 @@ export const PATCH = teamRoute(async (u, req) => {
       },
     });
     if (!r) throw new TeamError("Request not found.", 404);
+    if(u.role==="ADMIN" && status==="CANCELLED" && ["APPROVED","CANCELLED"].includes(r.status)){
+      await cancelApprovedRequest(tx,u,id,reviewNote);
+      return;
+    }
     if (status === "CANCELLED" ? r.userId !== u.id : u.role !== "ADMIN")
       throw new TeamError("Not permitted.", 403);
     if (r.kind === "LATE_CLOCK_OUT" && status === "CANCELLED") throw new TeamError("Only an admin may decide a late clock-out review.",403);
@@ -47,6 +53,7 @@ export const PATCH = teamRoute(async (u, req) => {
       throw new TeamError("Extra-time review has been removed. Eligible hours count automatically; use an attendance correction to fix recorded times.", 410);
     if (r.status !== "PENDING")
       throw new TeamError("This request has already been decided.", 409);
+    const effectsBefore=status==="APPROVED"?await requestEffectSnapshot(tx,r):null;
     if (status === "APPROVED" && (!r.user.active || !r.user.approved))
       throw new TeamError("This employee is not active and approved.", 409);
     if (
@@ -180,6 +187,7 @@ export const PATCH = teamRoute(async (u, req) => {
     });
     if (!changed.count) throw new TeamError("Request already changed.", 409);
     await syncMeetings(tx, r.userId);
+    if(effectsBefore)await policyAudit(tx,u,r.userId,id,"REQUEST_APPROVAL_EFFECTS",effectsBefore,await requestEffectSnapshot(tx,r));
     await notify(
       tx,
       [r.user],

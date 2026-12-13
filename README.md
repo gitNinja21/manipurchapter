@@ -437,3 +437,9 @@ Employees → Edit → Extra paid days lets admin set a total of 0–31 extra pa
 The credit date must fall in the selected month, on/after payroll start and no later than today. Reports include the allowance only when they include that date, so separate date ranges do not duplicate the monthly allowance. Repeated saves replace the total; zero removes its pay effect. Writes are audited and revision checks prevent stale admin edits. Updated pay is included in payroll totals, CSV and PDF. The new ExtraPaidDay migration runs through the existing deployment start command.
 
 Run `node --import tsx scripts/test-extra-paid-days.ts` for isolated database coverage of permissions, repeated saves, revision conflicts, date-range payroll, removal and PDF generation.
+
+## Cancel approved requests
+
+Admin → Team space → Requests → Approved provides Cancel approved request for all supported request kinds. A reason and confirmation are required. Leave cancellation removes the leave restriction for the entire request range; actual hours can then be entered in Attendance Management. Other approvals restore their prior attendance/shift state only when no later conflicting edit would be overwritten. Late clock-out revocation preserves the genuine punch but withdraws approval for late time. Dependent pending reviews created by a reversed approval are cancelled.
+
+New approvals retain a before/after effect snapshot in PolicyAudit. Existing approvals use their unambiguous attendance/shift audit where available. If a safe reversal cannot be established, cancellation returns a conflict and leaves the request and records untouched. Original approval details, cancellation reason, actor and restored records remain auditable. Employees cannot cancel approved requests themselves. No schema migration is needed. Verify with `node --import tsx scripts/test-cancel-approved-request.ts`.
