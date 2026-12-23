@@ -640,3 +640,28 @@ model ExtraPaidDay {
  @@unique([userId,month])
  @@index([creditDate])
 }
+
+model BuffetCounter {
+  date String @id
+  employeeId String
+  assignedBy String
+  updatedAt DateTime @updatedAt
+}
+
+model BuffetOrder {
+  id String @id @default(cuid())
+  submission String @unique
+  token String @unique
+  date String
+  phone String
+  veg Int
+  nonVeg Int
+  paise Int
+  paidBy String
+  paidAt DateTime @default(now())
+  redeemedAt DateTime?
+  redeemedBy String?
+  sms String @default("Pending")
+  attemptedAt DateTime?
+  @@index([date, paidAt])
+}

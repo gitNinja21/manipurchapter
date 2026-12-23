@@ -1,0 +1,73 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+
+export function Action({action,data,label,children}:{
+  action:"redeem"|"paid"|"assign"|"resend";
+  data:Record<string,string>;
+  label:string;
+  children?:ReactNode;
+}) {
+  const router = useRouter();
+  const [busy,setBusy] = useState(false);
+  const [message,setMessage] = useState("");
+  const [failure,setFailure] = useState("");
+  const submission = useRef("");
+  const counter = action==="redeem";
+  useEffect(()=>{
+    if (!counter || !message) return;
+    const clear = () => location.replace("/employee/buffet");
+    const timer = window.setTimeout(clear, 15000);
+    window.addEventListener("pageshow", clear);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pageshow", clear);
+    };
+  },[counter,message]);
+  if (counter && message) return <div role="status" className="bg-green-100 text-green-900 p-5 rounded-xl font-bold">
+    {message}<a href="/employee/buffet" className="block underline mt-4">Ready for next guest</a>
+  </div>;
+  return <form className="space-y-3" onSubmit={async event=>{
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const body:Record<string,unknown> = {...Object.fromEntries(fields),...data,action};
+    if (action==="paid") {
+      submission.current ||= crypto.randomUUID();
+      Object.assign(body,{submission:submission.current,veg:Number(body.veg),nonVeg:Number(body.nonVeg),confirmed:fields.has("confirmed")});
+    }
+    setBusy(true);
+    setFailure("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/buffet",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      const result = await response.json();
+      if (!response.ok) {
+        setFailure(result.error || "Could not complete this action.");
+        return;
+      }
+      if (action==="paid") {
+        form.reset();
+        submission.current="";
+      }
+      setMessage(result.message);
+      if (!counter) router.refresh();
+    } catch {
+      setFailure(counter ? "Result unknown. Check the ticket again before issuing plates." : "Result unknown. Check the order list before trying again.");
+    } finally {setBusy(false);}
+  }}>
+    {children && <fieldset disabled={busy} className="space-y-3">{children}</fieldset>}
+    <button className={action==="resend" ? "text-brand underline disabled:opacity-50" : "w-full rounded-xl bg-brand px-4 py-3 font-semibold text-white disabled:opacity-50"} disabled={busy}>
+      {busy?"Working…":label}
+    </button>
+    {failure && <p role="alert" className="text-red-800 font-semibold">{failure}</p>}
+    {message && <p role="status" className="text-green-800 font-semibold">{message}</p>}
+  </form>;
+}
+
+export function Refresh() {
+  const router = useRouter();
+  return <button className="underline text-sm" onClick={()=>router.refresh()}>Refresh orders</button>;
+}
