@@ -36,17 +36,26 @@ export default function StaffReviews({admin=false}:{admin?:boolean}) {
     if(inviteUrl) void QRCode.toDataURL(inviteUrl,{width:320,margin:4,errorCorrectionLevel:"M"}).then(image=>{if(active)setQr({url:inviteUrl,image});}).catch(()=>{ /* The code and copy-link fallback remain available. */ });
     return ()=>{active=false;};
   },[inviteUrl]);
+  function generate(previousId?:string) {
+    void action.run(async()=>{
+      const result=await api<{invite:Invite;serverTime:string}>("/api/team/reviews","POST",{previousId});
+      setFresh({...result,receivedAt:Date.now()});
+    });
+  }
   return <div className="space-y-6">
     <div><h1 className="text-2xl font-semibold">Customer reviews</h1><p className="text-sm text-foreground/60 mt-2">Five star ratings per review. 25 stars earns 1 point; 20 stars earns 0.8. Points are added automatically to the employee’s monthly points balance.</p></div>
     {!admin && <section className="admin-panel p-5 space-y-4">
       <h2 className="font-semibold">Invite a customer to review you</h2>
-      <p className="text-sm">Generate a QR code and ask the customer to scan it with their phone camera. Then tap Start review—no address or code to type.</p>
+      <p className="text-sm">Ask the customer to scan and tap Start review. Once they scan, you can show a new QR without waiting for them to finish.</p>
 
       {invite && remaining > 0 ? <div className="rounded-xl bg-brand/5 p-5 text-center space-y-2">
-        {invite.claimedAt ? <><p className="font-semibold">Customer is completing the review</p><p className="text-sm text-foreground/60">This code has been used. Their review can be submitted once.</p></> : <>{qr?.url === inviteUrl && <div className="mx-auto max-w-[320px] bg-white rounded-lg overflow-hidden">{/* eslint-disable-next-line @next/next/no-img-element */}
+        {invite.claimedAt ? <><p className="font-semibold">Review started</p><p className="text-sm text-foreground/60">The customer can finish on their phone.</p></> : <>{qr?.url === inviteUrl && <div className="mx-auto max-w-[320px] bg-white rounded-lg overflow-hidden">{/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={qr.image} width={320} height={320} alt="Scan to open your customer review" className="w-full h-auto" />
         </div>}<p className="font-semibold">Scan to rate your service</p><button className="admin-button" disabled={!inviteUrl} onClick={()=>{void action.run(async()=>{await navigator.clipboard.writeText(inviteUrl);setCopied(true);});}}>{copied ? "Link copied" : "Copy review link"}</button><p className="text-sm">Or open {customerUrl || "/review"} and enter this code</p><p className="text-5xl tracking-[0.25em] font-mono font-bold text-brand" aria-label={`Review code ${invite.code}`}>{invite.code}</p><p className="text-sm tabular-nums">Expires in {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,"0")}</p></>}
-      </div> : <><button className="admin-button" disabled={loading || action.busy} onClick={() => {void action.run(async()=>{const result=await api<{invite:Invite;serverTime:string}>("/api/team/reviews","POST",{});setFresh({...result,receivedAt:Date.now()});});}}>{action.busy ? "Generating…" : "Generate QR code"}</button><p className="text-xs text-foreground/60">Valid for five minutes. Each QR code is linked only to you and accepts one customer review.</p></>}
+        <button type="button" className="admin-button mt-3" disabled={loading || action.busy} onClick={()=>generate(invite.id)}>
+          {action.busy ? "Generating…" : "Next customer · New QR"}
+        </button>
+      </div> : <><button className="admin-button" disabled={loading || action.busy} onClick={()=>generate()}>{action.busy ? "Generating…" : "Generate QR code"}</button><p className="text-xs text-foreground/60">Valid for five minutes. Each QR code is linked only to you and accepts one customer review.</p></>}
       <Link href="/employee/team?view=performance" className="text-brand underline text-sm block">View my points balance</Link>
     </section>}
     <ErrorNotice error={error || action.error}/>

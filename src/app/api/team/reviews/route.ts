@@ -1,6 +1,6 @@
 import { STATISTICS_START_DATE } from "@/lib/statisticsStart";
 import { prisma } from "@/lib/prisma";
-import { teamRoute, TeamError } from "@/lib/team";
+import { jsonBody, teamRoute, TeamError } from "@/lib/team";
 import { issueReviewCode } from "@/lib/customerReviewServer";
 import { todayWorkDate } from "@/lib/time";
 export const GET = teamRoute(async (u, req) => {
@@ -18,8 +18,9 @@ export const GET = teamRoute(async (u, req) => {
   ]);
   return {reviews,total,points:Math.round((summary._sum.points ?? 0)*100)/100,average:total ? Math.round((summary._sum.totalStars ?? 0)/total/5*100)/100 : null,invite,employees,serverTime:new Date().toISOString()};
 });
-export const POST = teamRoute(async u => {
+export const POST = teamRoute(async (u, req) => {
   if (u.role !== "EMPLOYEE") throw new TeamError("Generate codes from your employee account.",403);
-  const invite = await issueReviewCode(u.id);
+  const { previousId } = await jsonBody(req);
+  const invite = await issueReviewCode(u.id, typeof previousId === "string" ? previousId : undefined);
   return {invite:{id:invite.id,code:invite.code,expiresAt:invite.expiresAt,claimedAt:invite.claimedAt},serverTime:new Date().toISOString()};
 });

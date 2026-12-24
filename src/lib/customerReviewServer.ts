@@ -23,16 +23,24 @@ export async function reviewTransaction<T>(fn: (tx: Prisma.TransactionClient) =>
     }
   }
 }
-export async function issueReviewCode(userId: string) {
+export async function issueReviewCode(userId: string, previousId?: string) {
   return reviewTransaction(async tx => {
     const now = new Date();
     if (!await tx.user.findFirst({ where: { id: userId, ...eligible } })) throw new TeamError("An active employee account is required.", 403);
     // Expiry releases only the short code; an already claimed customer session remains bound to its invite.
-    await tx.customerReviewInvite.updateMany({where:{expiresAt:{lte:now},activeUserId:{not:null}},data:{code:null,activeUserId:null}});
+    await tx.customerReviewInvite.updateMany({where:{expiresAt:{lte:now},code:{not:null}},data:{code:null,activeUserId:null}});
     const existing = await tx.customerReviewInvite.findUnique({where:{activeUserId:userId}});
-    if (existing) return existing;
-    const recent = await tx.customerReviewInvite.findFirst({where:{userId,createdAt:{gt:new Date(+now-30000)}}});
-    if (recent) throw new TeamError("Wait a few seconds before generating another code.", 429);
+    // A repeated tap or a stale screen must not rotate a newer QR.
+    if (existing && existing.id !== previousId && (previousId || !existing.claimedAt)) return existing;
+    // Bound unused four-digit codes without blocking customers who already started.
+    const waiting = await tx.customerReviewInvite.count({
+      where:{userId,expiresAt:{gt:now},claimedAt:null,usedAt:null}
+    });
+    if (waiting >= 10) throw new TeamError("Ten codes are waiting. Ask a customer to tap Start review or wait for a code to expire.",429);
+    if (existing) {
+      // Release the display slot only. Previous scans and sessions stay valid.
+      await tx.customerReviewInvite.update({where:{id:existing.id},data:{activeUserId:null}});
+    }
     return tx.customerReviewInvite.create({data:{userId,createdAt:now,activeUserId:userId,code:String(randomInt(1000,10000)),expiresAt:new Date(+now+CODE_MS)}});
   });
 }
