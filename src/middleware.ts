@@ -54,6 +54,15 @@ export async function middleware(req: NextRequest) {
   const isProtectedPath =
     isAdminPath || isEmployeePath || isOnboardingPath || isPendingApprovalPath || isAccountPath;
 
+  // Pre-update photographs still contain the employee URL. Send guests back
+  // to the public ticket without exposing any employee page or action.
+  if (pathname === "/employee/buffet" && session?.role !== "EMPLOYEE") {
+    const code = req.nextUrl.searchParams.get("code");
+    if (code && /^[\w-]{32}$/.test(code)) {
+      return NextResponse.redirect(new URL("/b/" + code, req.url));
+    }
+  }
+
   if (isProtectedPath && !session) {
     const url = new URL("/", req.url);
     url.searchParams.set("next", pathname + req.nextUrl.search);
