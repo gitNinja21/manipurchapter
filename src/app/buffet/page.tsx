@@ -56,17 +56,17 @@ export default async function Buffet({searchParams}:{searchParams:Promise<{date?
             </label>
           </Action>}
           <p className="text-sm">Only the assigned employee can redeem tickets. Changing the assignment removes the previous employee’s access immediately. Access ends at midnight IST.</p>
-          <p className="text-sm">Sign in as the assigned employee on the counter phone. Scan the guest’s QR with the phone camera, open the link and tap Redeem. Wait for confirmation before handing out plates.</p>
+          <p className="text-sm">Sign in as the assigned employee on the counter phone. Scan the guest’s QR with the phone camera, open the link and tap Redeem all plates. Wait for confirmation before handing out plates.</p>
         </section>
       </div>
       <section className={card}>
         <div className="flex gap-4 items-center flex-wrap">
           <h2 className="mr-auto font-semibold text-xl">Order history</h2>
           <form className="flex items-center gap-2"><input aria-label="Order date" type="date" name="date" defaultValue={date} max={today} className="input"/><button className="underline">View</button></form>
-          <Refresh/>
+          <Refresh watch={date===today && collected<orders.length}/>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          {[["Guests",veg+nonVeg],["Veg / non-veg",veg+" / "+nonVeg],["Sales","₹"+(sales/100).toFixed(2)],[date===today?"Awaiting pickup":"Uncollected",orders.length-collected],["Redeemed",collected]].map(([label,value])=>
+          {[["Guests",veg+nonVeg],["Veg / non-veg",veg+" / "+nonVeg],["Sales","₹"+(sales/100).toFixed(2)],[date===today?"Awaiting pickup":"Uncollected",orders.length-collected],["Tickets redeemed",collected]].map(([label,value])=>
             <div key={label} className="bg-brand/5 rounded-xl p-3"><p className="text-sm">{label}</p><strong className="text-xl">{value}</strong></div>)}
         </div>
         {!orders.length && <p>No paid orders for {date}.</p>}

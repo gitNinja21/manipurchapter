@@ -85,7 +85,17 @@ export function Action({action,data,label,children}:{
   </form>;
 }
 
-export function Refresh() {
+export function Refresh({watch}:{watch:boolean}) {
   const router = useRouter();
+  useEffect(()=>{
+    if (!watch) return;
+    const refresh=()=>{ if (!document.hidden) router.refresh(); };
+    const timer=window.setInterval(refresh,5000);
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>{
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange",refresh);
+    };
+  },[watch,router]);
   return <button className="underline text-sm" onClick={()=>router.refresh()}>Refresh orders</button>;
 }

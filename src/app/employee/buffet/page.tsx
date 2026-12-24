@@ -19,6 +19,7 @@ export default async function Counter({searchParams}:{searchParams:Promise<{code
       : order.redeemedAt ? <p className="text-red-800 font-bold">Already redeemed at {formatIstTime(order.redeemedAt)}. Do not issue plates again.</p>
       : <><p>Paid at {formatIstTime(order.paidAt)} · Mobile ending {order.phone.slice(-4)}</p>
         <p className="text-3xl font-bold">{order.veg} veg · {order.nonVeg} non-veg</p>
+        <p className="font-semibold text-amber-800">Not redeemed yet. Tap below and wait for confirmation before handing out plates.</p>
         <Action key={code} action="redeem" data={{token:code}} label="Redeem all plates"/></>}
   </section>;
 }
