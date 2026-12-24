@@ -10,6 +10,7 @@ datasource db {
 // SQLite has no native enum support in Prisma, so roles are plain strings.
 // Valid values are "ADMIN" | "EMPLOYEE" (see src/lib/roles.ts).
 model User {
+  clockInEvents ClockInEvent[]
   extraPaidDays ExtraPaidDay[]
   assistantTurns AssistantTurn[]
   announcementRecipients AnnouncementRecipient[]
@@ -97,6 +98,7 @@ model User {
 }
 
 model AttendanceRecord {
+  clockInAttempt String? @unique
   missingPunch String @default("NONE") // IN or OUT denotes inferred boundary, not a verified punch
   missingPunchWaived Boolean @default(false)
 
@@ -664,4 +666,17 @@ model BuffetOrder {
   sms String @default("Pending")
   attemptedAt DateTime?
   @@index([date, paidAt])
+}
+
+model ClockInEvent {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  attempt String
+  stage String
+  detail String?
+  deviceAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+  @@index([userId,attempt])
 }

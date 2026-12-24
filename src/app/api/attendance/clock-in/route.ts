@@ -18,9 +18,11 @@ import { saveDataUrlPhoto, deletePhotoByKey } from "@/lib/photoStorage";
 import { euclideanDistance, isFaceMatch, parseDescriptor } from "@/lib/faceMatch";
 import { checkWithinRestaurant, getRestaurantLocationConfig } from "@/lib/geofence";
 
-async function handlePost(req: NextRequest) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+import { logClockIn } from "@/lib/clockInLog";
+import { validAttempt } from "@/lib/clockInEvents";
+import type { User } from "@prisma/client";
+
+async function handlePost(req: NextRequest, user:User, attempt:string|null) {
   if (!user.approved) {
     return NextResponse.json(
       { error: "Your account is still awaiting admin approval." },
@@ -45,6 +47,13 @@ async function handlePost(req: NextRequest) {
 
   const now = new Date();
   const workDate = todayWorkDate();
+  if (attempt) {
+    if (req.headers.get("x-clock-day")!==workDate || req.headers.get("x-clock-owner")!==user.id)
+      throw new TeamError("Account or day changed. Refresh before clocking in.",409);
+    const saved=await prisma.attendanceRecord.findUnique({where:{clockInAttempt:attempt}});
+    if (saved?.userId===user.id && saved.workDate===workDate && saved.clockInAt)
+      return NextResponse.json({ok:true,record:saved,replayed:true});
+  }
   await requireSubmittedWeek(prisma,user.id,workDate);
   await reconcileMissingClockOut(user.id);
   await assertBeforeAdminCutoff(prisma,workDate,now);
@@ -132,19 +141,19 @@ async function handlePost(req: NextRequest) {
     await enforceSelfieTheme(tx,user.id,"in",photoDataUrl,body.poseReceipt,true);
     const pending = await syncMeetings(tx, user.id, workDate);
     if (pending.length) {
-      const attempt = await tx.arrivalAttempt.upsert({where: {userId_workDate: {userId: user.id, workDate}},
+      const meetingAttempt = await tx.arrivalAttempt.upsert({where: {userId_workDate: {userId: user.id, workDate}},
         create: {userId: user.id, workDate, arrivedAt: now, photo: photoKey, latitude: lat, longitude: lng}, update: {}});
-      return {meetingRequired: true, arrivedAt: attempt.arrivedAt, arrivalPhoto: attempt.photo};
+      return {meetingRequired: true, arrivedAt: meetingAttempt.arrivedAt, arrivalPhoto: meetingAttempt.photo};
     }
-    const attempt = await tx.arrivalAttempt.findUnique({where: {userId_workDate: {userId: user.id, workDate}}});
-    const clockInAt = attempt?.approvedAt ?? now;
+    const arrival = await tx.arrivalAttempt.findUnique({where: {userId_workDate: {userId: user.id, workDate}}});
+    const clockInAt = arrival?.approvedAt ?? now;
     if(await workDayMode(tx,workDate)==="PAID_OFF")return {dayChanged:true};
     await requireSubmittedWeek(tx,user.id,workDate);
     await assertBeforeAdminCutoff(tx,workDate,now);
     const currentSchedule = await effectiveSchedule(tx, user, workDate);
     const approval = await tx.staffRequest.findFirst({where: {userId: user.id, kind: "LATE_ARRIVAL", fromDate: workDate, status: "APPROVED"}});
     const rules = {
-      clockInAt, ...durationSnapshot(clockInAt, currentSchedule),
+      clockInAttempt:attempt, clockInAt, ...durationSnapshot(clockInAt, currentSchedule),
       extraTimeStatus: "NOT_REQUIRED", lateArrivalRequestId: approval?.id ?? null, lateExcused: !!approval,
       ...await penaltyContext(tx, user.id, workDate),
       approvalStatus: "PENDING", clockInPhoto: photoKey, clockInFaceMatch: faceMatch, clockInFaceDistance: faceDistance,
@@ -161,4 +170,26 @@ async function handlePost(req: NextRequest) {
   return NextResponse.json({ ok: true, record, faceMatch });
 }
 
-export async function POST(req:NextRequest){try{return await handlePost(req);}catch(e){if(e instanceof SelfieThemeError || e instanceof TeamError)return NextResponse.json({error:e.message},{status:e.status});throw e;}}
+export async function POST(req:NextRequest) {
+  const user=await getCurrentUser();
+  if (!user) return NextResponse.json({error:"Not signed in."},{status:401});
+  const attempt=req.headers.get("x-clock-attempt");
+  if (attempt!==null && !validAttempt(attempt)) return NextResponse.json({error:"Invalid attempt."},{status:400});
+  await logClockIn(req,user.id,"Upload received");
+  try {
+    const response=await handlePost(req,user,attempt);
+    if (attempt) {
+      const data=await response.clone().json();
+      await logClockIn(req,user.id,response.ok?(data.replayed?"Existing receipt":"Saved"):"Rejected",
+        response.ok?data.record?.id:data.error);
+    }
+    return response;
+  } catch(e) {
+    if (e instanceof SelfieThemeError || e instanceof TeamError) {
+      await logClockIn(req,user.id,"Rejected",e.message);
+      return NextResponse.json({error:e.message},{status:e.status});
+    }
+    await logClockIn(req,user.id,"Server error");
+    throw e;
+  }
+}

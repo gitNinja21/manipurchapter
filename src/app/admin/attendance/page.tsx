@@ -1,4 +1,5 @@
 "use client";
+import ClockInHistory from "@/components/admin/ClockInHistory";
 import { masterPay, unpaidFraction } from "@/lib/masterPolicy";
 import { salaryCredit, offDay, type PolicyRecord } from "@/lib/performance";
 import { clockedMs, durationLabel } from "@/lib/attendanceTime";
@@ -133,6 +134,7 @@ export default function AdminAttendancePage() {
           Completed shifts count automatically. Use Attendance Management to correct clock-in, clock-out or unpaid breaks.
         </p>
       </div>
+      <ClockInHistory/>
       <section className="admin-panel p-4 space-y-4">
         <ReportControls
           from={filters.from}

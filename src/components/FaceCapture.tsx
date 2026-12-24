@@ -11,7 +11,9 @@ type Status =
   | "processing"
   | "captured";
 
+import type {PhoneStage} from "@/lib/clockInEvents";
 type Props = {
+  onIssue?: (stage:PhoneStage)=>void;
   /** "enroll" shows onboarding copy; "verify" shows clock-in/out copy. Behavior is identical either way. */
   mode: "enroll" | "verify";
   onCaptured: (photoDataUrl: string, descriptor: number[], poseReceipt?: string | null) => void;
@@ -19,7 +21,7 @@ type Props = {
   onCancel?: () => void;
 };
 
-export default function FaceCapture({ mode, onCaptured, onCancel, verifyPhoto }: Props) {
+export default function FaceCapture({ mode, onCaptured, onCancel, verifyPhoto, onIssue }: Props) {
   const highResolution = !!verifyPhoto;
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -133,6 +135,11 @@ export default function FaceCapture({ mode, onCaptured, onCancel, verifyPhoto }:
     };
   }, [status]);
 
+  useEffect(()=>{
+    if (status==="camera-error") onIssue?.("Camera unavailable");
+    if (status==="model-error") onIssue?.("Face model unavailable");
+  },[status,onIssue]);
+
   async function handleCapture() {
     const video = videoRef.current;
     const canvas = canvasRef.current;
@@ -141,30 +148,34 @@ export default function FaceCapture({ mode, onCaptured, onCancel, verifyPhoto }:
     setCaptureError(null);
     setStatus("processing");
 
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    // Mirror horizontally so the saved photo matches what the person saw of themself.
-    ctx.translate(canvas.width, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
+    let checkingPose=false;
     try {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {onIssue?.("Selfie processing failed");setStatus("ready");setCaptureError("Please reopen the camera.");return;}
+      // Mirror horizontally so the saved photo matches what the person saw of themself.
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
       const { computeFaceDescriptor } = await import("@/lib/faceApiClient");
       const descriptor = await computeFaceDescriptor(canvas);
       if (!descriptor) {
+        onIssue?.("Face unclear");
         setCaptureError("Couldn't find a clear face in that shot. Face the camera directly and try again.");
         setStatus("ready");
         return;
       }
       const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+      checkingPose=!!verifyPhoto;
       const receipt=verifyPhoto?await verifyPhoto(dataUrl):null;
       if(stoppedRef.current)return;
       stopCamera();
       setStatus("captured");
       onCaptured(dataUrl, descriptor,receipt);
     } catch (e) {
+      onIssue?.(checkingPose?"Pose check failed":"Selfie processing failed");
       setCaptureError(
         `Couldn't process that photo. Exact error: "${e instanceof Error ? e.message : String(e)}"`
       );

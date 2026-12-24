@@ -1,3 +1,4 @@
+import {logClockIn} from "@/lib/clockInLog";
 import {assertBeforeAdminCutoff} from "@/lib/adminClockOut";
 import {reconcileMissingClockOut,missingClockInContext} from "@/lib/missingPunchServer";
 import {enforceSelfieTheme} from "@/lib/selfieThemeServer";
@@ -9,6 +10,10 @@ import { saveDataUrlPhoto, deletePhotoByKey } from "@/lib/photoStorage";
 import { checkFallbackIn } from "@/lib/locationFallback";
 import { syncMeetings } from "@/lib/performanceServer";
 export const POST = teamRoute(async (user,req) => {
+  const track=req.headers.has("x-clock-attempt");
+  if (track && (req.headers.get("x-clock-owner")!==user.id || req.headers.get("x-clock-day")!==todayWorkDate()))
+    throw new TeamError("Account or day changed. Refresh before retrying.",409);
+  try {
   if (user.role !== "EMPLOYEE" || !user.active) throw new TeamError("Employee account required.",403);
   const body = await jsonBody(req), action = body.action;
   if (action !== "in" && action !== "out") throw new TeamError("Invalid action.");
@@ -37,6 +42,11 @@ export const POST = teamRoute(async (user,req) => {
       await notify(tx,await tx.user.findMany({where:{role:"ADMIN",active:true},select:{id:true,role:true}}),"REQUEST",request.id,`${user.name}: GPS clock-${action} needs physical verification`,"team?view=requests");
       return {ok:true,requestId:request.id};
     });
+    if (track) await logClockIn(req,user.id,"GPS review pending",result.requestId);
     return result;
   } catch(error) { await deletePhotoByKey(photo); throw error; }
+  } catch(error) {
+    if (track) await logClockIn(req,user.id,"GPS request failed",error instanceof TeamError?error.message:"Verification or server error");
+    throw error;
+  }
 });

@@ -9,7 +9,13 @@ import ThemedFaceCapture from "@/components/ThemedFaceCapture";
 import { locateDevice } from "@/lib/deviceLocation";
 import { todayWorkDate, formatIstTime } from "@/lib/time";
 
+import { type Attempt, arrivalId, arrivalTimeout, flushEvents, pendingAttempt, remember, submitArrival, track } from "@/lib/clockInClient";
+import type { PhoneStage } from "@/lib/clockInEvents";
+
 type TodayRecord = {
+  id?: string;
+  clockInAttempt?: string;
+  clockInFaceMatch?: boolean;
   clockInAt: string | null;
   clockOutAt: string | null;
   autoClockOut?: boolean;
@@ -62,13 +68,39 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
   const [gpsFallback, setGpsFallback] = useState(false);
   const coordsRef = useRef<{ lat: number; lng: number } | null>(null);
 
+  const owner=useRef("");
+  const attempt=useRef<Attempt|null>(null);
+  const sequence=useRef(0);
+  const submittingIn=useRef(false);
+  const [loadError,setLoadError]=useState("");
+  const [unverified,setUnverified]=useState(false);
+  const report=useCallback((stage:PhoneStage)=>track(attempt.current,stage),[]);
+  const readToday=useCallback(async()=>{
+    const res=await fetch(todayUrl,{cache:"no-store",signal:arrivalTimeout(10000)});
+    const data=await res.json();
+    if (!res.ok || !data.serverTime || !("record" in data)) throw new Error(data.error || "Could not verify attendance.");
+    return data;
+  },[todayUrl]);
   const refresh = useCallback(async (quiet = false) => {
+    if (submittingIn.current) return;
+    const version=++sequence.current;
     if (!quiet) setLoading(true);
     try {
-      const res = await fetch(todayUrl, { cache: "no-store" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not load attendance.");
-      setError(null);
+      const data=await readToday();
+      if (version!==sequence.current) return;
+      setLoadError("");
+      if (!preview && data.owner) {
+        owner.current=data.owner;
+        void flushEvents(data.owner);
+        const pending=pendingAttempt(data.owner);
+        const saved=data.record?.clockInAt && data.record.missingPunch!=="IN";
+        const awaiting=data.pendingGpsRequests?.some((r:{kind:string})=>r.kind==="GPS_CLOCK_IN");
+        if (pending && (saved || awaiting)) {
+          remember(pending,false);
+          setError(null);
+        }
+        setUnverified(!!pending && !saved && !awaiting);
+      }
       setRecord(data.record ?? null);
       setPendingGpsRequests(data.pendingGpsRequests ?? []);
       setServerTime(data.serverTime ?? null);
@@ -81,14 +113,25 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
       setArrival(data.arrivalState);
       setLateStatus(data.lateRequest?.status ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load attendance. Please refresh.");
-    } finally { setLoading(false); }
-  }, [todayUrl]);
+      if (version===sequence.current) setLoadError(e instanceof Error ? e.message : "Could not load attendance. Please refresh.");
+    } finally { if (version===sequence.current) setLoading(false); }
+  }, [readToday,preview]);
 
   useEffect(() => {
+    const versions=sequence;
     void refresh();
     const timer = setInterval(() => { if (!document.hidden) void refresh(true); }, 30000);
-    return () => clearInterval(timer);
+    const recheck=()=>{if (!document.hidden) void refresh(true);};
+    window.addEventListener("online",recheck);
+    window.addEventListener("pageshow",recheck);
+    document.addEventListener("visibilitychange",recheck);
+    return () => {
+      ++versions.current;
+      clearInterval(timer);
+      window.removeEventListener("online",recheck);
+      window.removeEventListener("pageshow",recheck);
+      document.removeEventListener("visibilitychange",recheck);
+    };
   }, [refresh]);
 
   useEffect(() => {
@@ -111,6 +154,12 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
 
   async function startCapture(which: "in" | "out") {
     if (preview) return;
+    attempt.current=null;
+    if (which==="in") {
+      if (!owner.current) {setError("Reload attendance before clocking in.");return;}
+      attempt.current={id:arrivalId(),owner:owner.current,day:todayWorkDate()};
+      report("Clock In tapped");
+    }
     setGpsFailed(null);
     setGpsFallback(false);
     setError(null);
@@ -126,6 +175,7 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
       setMode("locating");
       try {
         const position = await locateDevice(navigator.geolocation);
+        report("GPS located");
         coordsRef.current = {
           lat: position.coords.latitude,
           lng: position.coords.longitude,
@@ -137,6 +187,7 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
           "code" in locationError
             ? locationError.code
             : undefined;
+        report(code===1?"GPS blocked":code===3?"GPS timed out":"GPS unavailable");
         const retryAction = which === "in" ? "Clock In" : "Clock Out";
         const guidance =
           code === 1
@@ -152,6 +203,7 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
         return;
       }
     } else {
+      report("GPS unavailable");
       setGpsFailed(which);
       setError("Location is unavailable in this browser. You can request manager verification.");
       return;
@@ -163,7 +215,46 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
 
   async function handleCaptured(photoDataUrl: string, descriptor: number[],poseReceipt?:string|null) {
     if (preview) return;
+    if (submittingIn.current) return;
     setMode("submitting");
+    if (action==="in" && attempt.current) {
+      const current=attempt.current;
+      submittingIn.current=true;
+      ++sequence.current;
+      setLoading(false);
+      setUnverified(false);
+      remember(current,true);
+      report(gpsFallback?"Requesting GPS review":"Uploading selfie");
+      try {
+        const result=await submitArrival(current,JSON.stringify({action,photoDataUrl,poseReceipt,descriptor,
+          lat:coordsRef.current?.lat,lng:coordsRef.current?.lng}),gpsFallback,async()=>{
+          const snapshot=await readToday();
+          if (snapshot.owner===current.owner) {
+            setRecord(snapshot.record);
+            setPendingGpsRequests(snapshot.pendingGpsRequests ?? []);
+            setLoadError("");
+          }
+          return snapshot;
+        },report);
+        remember(current,false);
+        if (result!=="pending") {
+          if (result==="confirmed") report("Receipt confirmed");
+          window.dispatchEvent(new Event("attendance-updated"));
+        }
+      } catch(e) {
+        report("Confirmation unavailable");
+        setError(e instanceof Error ? e.message : "Could not verify clock-in. Check attendance.");
+      } finally {
+        submittingIn.current=false;
+        setMode("idle"); setAction(null); setGpsFailed(null); setGpsFallback(false);
+        void refresh(true);
+      }
+      return;
+    }
+    if (action!=="out") {
+      setError("Please start a fresh clock-in.");
+      setMode("idle");return;
+    }
     try {
       const res = await fetch(gpsFallback ? "/api/attendance/location-fallback" : `/api/attendance/clock-${action}`, {
         method: "POST",
@@ -193,9 +284,7 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
       }
       window.dispatchEvent(new Event("attendance-updated"));
       setMessage(
-        action === "in"
-          ? "Clocked in! Have a great shift."
-          : data.record?.lateClockOutStatus === "PENDING" ? "Clock-out recorded. Time after 10:45 pm is awaiting admin approval." : "Clocked out. See you next time!",
+        data.record?.lateClockOutStatus === "PENDING" ? "Clock-out recorded. Time after 10:45 pm is awaiting admin approval." : "Clocked out. See you next time!",
       );
       setMode("idle");
       setAction(null);
@@ -223,6 +312,24 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
         </p>
       </div>
 
+      {!preview && mode==="idle" && record?.clockInAt && record.id && record.missingPunch!=="IN" && (
+        <section role="status" className="rounded-xl bg-green-50 text-green-900 border border-green-200 p-4">
+          <strong>{record.clockInFaceMatch?"Clock-in confirmed":"Attendance recorded"} · {formatIstTime(new Date(record.clockInAt))} IST</strong>
+          <p className="text-xs break-all">{record.workDate} · Receipt {record.id}</p>
+        </section>
+      )}
+      {loadError && <div className="admin-panel p-3 text-danger" role="alert">
+        {loadError} Attendance may be out of date. <button className="underline" onClick={()=>void refresh()}>Check again</button>
+      </div>}
+      {unverified && !error && mode==="idle" && !hasClockedIn && <p role="alert" className="admin-panel p-3 text-danger">
+        No saved clock-in found for your last attempt. Please clock in again or contact admin.
+      </p>}
+      {error && (
+        <p role="alert" className="text-sm text-danger bg-danger/10 border border-danger/20 rounded-lg px-3 py-2 text-center">
+          {error}
+          {!preview && <button type="button" className="block mx-auto underline" onClick={()=>void refresh()}>Check attendance</button>}
+        </p>
+      )}
       {!preview && !flexibleNineHours && <WeeklySchedule onSaved={()=>void refresh()}/>}
       <Link className="text-brand underline block" href={preview ? `/admin/team?view=performance&employeeId=${employeeQuery}` : "/employee/team?view=performance"}>My points and award eligibility</Link>
       {!policy && <p className="text-sm text-foreground/60">{!weekSubmitted && todayWorkDate()>=WEEKLY_SCHEDULE_FROM ? "Submit this week’s schedule above to unlock clock-in." : arrival === "OFF" ? "Today is closed or has no scheduled shift. Ask your admin to review the date if you are working." : "Complete your scheduled hours from clock-in, including the one-hour break."}</p>}
@@ -282,7 +389,9 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
           <ThemedFaceCapture
             action={action!}
             onCaptured={handleCaptured}
+            onIssue={report}
             onCancel={() => {
+              report("Cancelled");
               setMode("idle");
               setAction(null);
             }}
@@ -291,7 +400,7 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
       ) : (
         <div className="bg-surface border border-border rounded-2xl p-6 space-y-5">
           <StatusRow
-            label="Clocked in"
+            label={hasClockedIn?"Clocked in":"No clock-in recorded"}
             time={
               record?.clockInAt
                 ? formatIstTime(new Date(record.clockInAt))
@@ -309,12 +418,12 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
 
           {mode === "submitting" ? (
             <div className="text-center text-sm text-foreground/55 py-2">
-              Saving…
+              {action==="in"?"Saving and verifying. Keep this page open until you see a receipt or approval request.":"Saving…"}
             </div>
           ) : !hasClockedIn ? (
             <button
               onClick={() => startCapture("in")}
-              disabled={preview || (!weekSubmitted && todayWorkDate()>=WEEKLY_SCHEDULE_FROM) || arrival === "OFF" || (policy && arrival === "EARLY")}
+              disabled={preview || !serverTime || (!weekSubmitted && todayWorkDate()>=WEEKLY_SCHEDULE_FROM) || arrival === "OFF" || (policy && arrival === "EARLY")}
               className="w-full rounded-lg bg-brand text-white font-medium py-3 hover:bg-brand-dark transition-colors disabled:opacity-50"
             >
               {!weekSubmitted && todayWorkDate()>=WEEKLY_SCHEDULE_FROM ? "Submit weekly schedule first" : pendingGps ? "Try normal Clock In instead" : "Clock In"}
@@ -343,11 +452,6 @@ export default function EmployeeDashboard({ previewEmployeeId }: { previewEmploy
         <div className="admin-panel p-4 text-sm text-accent">
           Manager clearance pending: {meetings.map(m => m.kind === "LATE" ? "Late arrivals" : "Early departures").join(", ")}. Open points and attendance above to review.
         </div>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-danger bg-danger/10 border border-danger/20 rounded-lg px-3 py-2 text-center">
-          {error}
-        </p>
       )}
       {message && (
         <p className="text-sm text-success bg-success/10 border border-success/20 rounded-lg px-3 py-2 text-center">
