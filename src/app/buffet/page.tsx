@@ -40,13 +40,7 @@ export default async function Buffet({searchParams}:{searchParams:Promise<{date?
           <h2 className="text-xl font-semibold">New order · {today}</h2>
           {!announcementSmsConfig() && <p role="alert" className="text-red-800">SMS unavailable. Select Show QR beside the saved order so the guest can photograph it.</p>}
           <Action key={today} action="paid" data={{date:today}} label="Save payment & send ticket">
-            <div className="grid grid-cols-2 gap-3">
-              {["veg","nonVeg"].map(k=><label key={k}>{k==="veg"?"Veg":"Non-veg"}
-                <input className="input mt-1" name={k} required type="number" min="0" max="999" defaultValue="0"/>
-              </label>)}
-            </div>
             <label className="block">Customer mobile (+91)<input name="phone" className="input mt-1" required type="tel" autoComplete="off" placeholder="10-digit mobile number"/></label>
-            <label className="block">Total collected (₹)<input name="amount" className="input mt-1" required type="number" step="0.01" min="0.01" max="9999999.99"/></label>
             <label className="flex gap-2 items-center"><input type="checkbox" name="confirmed" required/>Payment received for all plates</label>
           </Action>
         </section>

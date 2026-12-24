@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { buffetPrices, buffetTotal } from "@/lib/buffetPricing";
 import { useRouter } from "next/navigation";
 
 export function Action({action,data,label,children}:{
@@ -13,6 +14,8 @@ export function Action({action,data,label,children}:{
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState("");
   const [failure,setFailure] = useState("");
+  const [plates,setPlates] = useState({veg:"0",nonVeg:"0"});
+  const total = buffetTotal(Number(plates.veg),Number(plates.nonVeg));
   const submission = useRef("");
   const counter = action==="redeem";
   useEffect(()=>{
@@ -50,6 +53,7 @@ export function Action({action,data,label,children}:{
       }
       if (action==="paid") {
         form.reset();
+        setPlates({veg:"0",nonVeg:"0"});
         submission.current="";
       }
       setMessage(result.message);
@@ -58,7 +62,21 @@ export function Action({action,data,label,children}:{
       setFailure(counter ? "Result unknown. Check the ticket again before issuing plates." : "Result unknown. Check the order list before trying again.");
     } finally {setBusy(false);}
   }}>
-    {children && <fieldset disabled={busy} className="space-y-3">{children}</fieldset>}
+    {children && <fieldset disabled={busy} className="space-y-3">
+      {action==="paid" && <>
+        <div className="grid grid-cols-2 gap-3">
+          {(["veg","nonVeg"] as const).map(k=><label key={k}>
+            {k==="veg"?"Veg":"Non-veg"} · ₹{buffetPrices[k]}
+            <input className="input mt-1" name={k} required type="number" min="0" max="999"
+              value={plates[k]} onChange={e=>setPlates({...plates,[k]:e.target.value})}/>
+          </label>)}
+        </div>
+        <output aria-live="polite" className="flex justify-between rounded-xl bg-brand/5 p-3 font-semibold">
+          Total to collect <strong>₹{total.toLocaleString("en-IN")}</strong>
+        </output>
+      </>}
+      {children}
+    </fieldset>}
     <button className={action==="resend" ? "text-brand underline disabled:opacity-50" : "w-full rounded-xl bg-brand px-4 py-3 font-semibold text-white disabled:opacity-50"} disabled={busy}>
       {busy?"Working…":label}
     </button>

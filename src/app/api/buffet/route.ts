@@ -1,3 +1,4 @@
+import { buffetTotal } from "@/lib/buffetPricing";
 import { randomBytes } from "node:crypto";
 import twilio from "twilio";
 import { NextResponse } from "next/server";
@@ -80,15 +81,13 @@ export async function POST(req: Request) {
   }
   if (body.action === "resend" && typeof body.id === "string") return textTicket(body.id,false);
   if (body.action !== "paid" || body.confirmed !== true) return error("Confirm payment first.");
-  const {veg,nonVeg,submission,amount} = body;
+  const {veg,nonVeg,submission} = body;
   const mobile = typeof body.phone === "string" ? body.phone.replace(/[\s()-]/g,"").replace(/^(?:\+?91)?([6-9]\d{9})$/,"$1") : "";
   if (!/^[6-9]\d{9}$/.test(mobile)) return error("Enter a valid Indian mobile number.");
   if (![veg,nonVeg].every(n=>Number.isInteger(n) && n>=0 && n<=999) || veg+nonVeg<1)
     return error("Enter whole plate counts and at least one plate.");
-  if (typeof amount !== "string" || !/^\d{1,7}(\.\d{1,2})?$/.test(amount) || Number(amount)<=0)
-    return error("Enter the total collected in rupees.");
   if (typeof submission !== "string" || !/^[a-f0-9-]{36}$/i.test(submission)) return error("Invalid order reference.");
-  const phone = "+91"+mobile, paise = Math.round(Number(amount)*100);
+  const phone = "+91"+mobile, paise = buffetTotal(veg, nonVeg) * 100;
   const paidBy = actor.kind+":"+actor.id;
   const order = await prisma.buffetOrder.upsert({where:{submission},update:{},
     create:{submission,date,phone,veg,nonVeg,paise,paidBy,token:randomBytes(24).toString("base64url")}});
