@@ -38,7 +38,7 @@ export default async function Buffet({searchParams}:{searchParams:Promise<{date?
       <div className="grid gap-5 md:grid-cols-2">
         <section className={card}>
           <h2 className="text-xl font-semibold">New order · {today}</h2>
-          {!announcementSmsConfig() && <p role="alert" className="text-red-800">SMS unavailable. Open the saved ticket to show the QR.</p>}
+          {!announcementSmsConfig() && <p role="alert" className="text-red-800">SMS unavailable. Select Show QR beside the saved order so the guest can photograph it.</p>}
           <Action key={today} action="paid" data={{date:today}} label="Save payment & send ticket">
             <div className="grid grid-cols-2 gap-3">
               {["veg","nonVeg"].map(k=><label key={k}>{k==="veg"?"Veg":"Non-veg"}
@@ -80,7 +80,7 @@ export default async function Buffet({searchParams}:{searchParams:Promise<{date?
           <div className="mr-auto"><strong>{o.veg} veg · {o.nonVeg} non-veg · ₹{(o.paise/100).toFixed(2)}</strong>
             <p>{formatIstTime(o.paidAt)} · •••• {o.phone.slice(-4)} · SMS {o.sms}</p></div>
           {o.redeemedAt ? <strong>Redeemed {formatIstTime(o.redeemedAt)}</strong> : date!==today ? "Expired" :
-            <><span>Awaiting pickup</span><a className="underline" target="_blank" rel="noreferrer" href={"/b/"+o.token}>Open ticket</a>
+            <><span>Awaiting pickup</span><a className="rounded-xl bg-brand px-4 py-2 font-semibold text-white" target="_blank" rel="noreferrer" href={"/b/"+o.token}>Show QR</a>
             <Action action="resend" data={{id:o.id,date}} label="Resend SMS"/></>}
         </div>)}
       </section>
