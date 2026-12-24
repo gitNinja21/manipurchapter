@@ -6,7 +6,7 @@ import { announcementSmsConfig } from "@/lib/announcementSms";
 import { validDate } from "@/lib/analytics/calendar";
 import CaptainLogin from "@/components/CaptainLogin";
 import AnalyticsLogout from "@/components/AnalyticsLogout";
-import { Action, Refresh } from "./Controls";
+import { Action, PrivateAmount, Refresh } from "./Controls";
 
 export default async function Buffet({searchParams}:{searchParams:Promise<{date?:string}>}) {
   const actor = await requireAnalytics();
@@ -66,12 +66,12 @@ export default async function Buffet({searchParams}:{searchParams:Promise<{date?
           <Refresh watch={date===today && collected<orders.length}/>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          {[["Guests",veg+nonVeg],["Veg / non-veg",veg+" / "+nonVeg],["Sales","₹"+(sales/100).toFixed(2)],[date===today?"Awaiting pickup":"Uncollected",orders.length-collected],["Tickets redeemed",collected]].map(([label,value])=>
-            <div key={label} className="bg-brand/5 rounded-xl p-3"><p className="text-sm">{label}</p><strong className="text-xl">{value}</strong></div>)}
+          {[["Guests",veg+nonVeg],["Veg / non-veg",veg+" / "+nonVeg],["Sales",sales],[date===today?"Awaiting pickup":"Uncollected",orders.length-collected],["Tickets redeemed",collected]].map(([label,value])=>
+            <div key={label} className="bg-brand/5 rounded-xl p-3"><p className="text-sm">{label}</p><strong className="text-xl">{label==="Sales"?<PrivateAmount key={date+sales} amount={(sales/100).toFixed(2)} label="sales"/>:value}</strong></div>)}
         </div>
         {!orders.length && <p>No paid orders for {date}.</p>}
         {orders.map(o=><div key={o.id} className="border-t border-foreground/10 py-3 flex flex-wrap items-center gap-4 text-sm">
-          <div className="mr-auto"><strong>{o.veg} veg · {o.nonVeg} non-veg · ₹{(o.paise/100).toFixed(2)}</strong>
+          <div className="mr-auto"><strong>{o.veg} veg · {o.nonVeg} non-veg · <PrivateAmount amount={(o.paise/100).toFixed(2)} label="order amount"/></strong>
             <p>{formatIstTime(o.paidAt)} · •••• {o.phone.slice(-4)} · SMS {o.sms}</p></div>
           {o.redeemedAt ? <strong>Redeemed {formatIstTime(o.redeemedAt)}</strong> : date!==today ? "Expired" :
             <><span>Awaiting pickup</span><a className="rounded-xl bg-brand px-4 py-2 font-semibold text-white" target="_blank" rel="noreferrer" href={"/b/"+o.token}>Show QR</a>

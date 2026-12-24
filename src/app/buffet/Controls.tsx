@@ -4,6 +4,26 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { buffetPrices, buffetTotal } from "@/lib/buffetPricing";
 import { useRouter } from "next/navigation";
 
+export function PrivateAmount({amount,label}:{amount:string;label:string}) {
+  const [visible,setVisible]=useState(false);
+  useEffect(()=>{
+    if (!visible) return;
+    const hide=()=>setVisible(false);
+    const timer=window.setTimeout(hide,10000);
+    document.addEventListener("visibilitychange",hide);
+    window.addEventListener("blur",hide);
+    return ()=>{
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange",hide);
+      window.removeEventListener("blur",hide);
+    };
+  },[visible]);
+  return <button type="button" className="inline-flex items-center gap-2 rounded-lg px-2 py-1 text-brand hover:bg-brand/10"
+    onClick={()=>setVisible(!visible)} aria-label={visible?`Hide ${label}, ₹${amount}`:`Show ${label}`}>
+    {visible?"₹"+amount:"₹••••"} <span className="text-xs underline">{visible?"Hide":"Show"}</span>
+  </button>;
+}
+
 export function Action({action,data,label,children}:{
   action:"redeem"|"paid"|"assign"|"resend";
   data:Record<string,string>;
@@ -65,15 +85,16 @@ export function Action({action,data,label,children}:{
     {children && <fieldset disabled={busy} className="space-y-3">
       {action==="paid" && <>
         <div className="grid grid-cols-2 gap-3">
-          {(["veg","nonVeg"] as const).map(k=><label key={k}>
-            {k==="veg"?"Veg":"Non-veg"} · ₹{buffetPrices[k]}
-            <input className="input mt-1" name={k} required type="number" min="0" max="999"
+          {(["veg","nonVeg"] as const).map(k=><div key={k}>
+            <label htmlFor={k}>{k==="veg"?"Veg":"Non-veg"}</label>
+            <PrivateAmount amount={String(buffetPrices[k])} label={k==="veg"?"veg price":"non-veg price"}/>
+            <input className="input mt-1" id={k} name={k} required type="number" min="0" max="999"
               value={plates[k]} onChange={e=>setPlates({...plates,[k]:e.target.value})}/>
-          </label>)}
+          </div>)}
         </div>
-        <output aria-live="polite" className="flex justify-between rounded-xl bg-brand/5 p-3 font-semibold">
-          Total to collect <strong>₹{total.toLocaleString("en-IN")}</strong>
-        </output>
+        <div className="flex justify-between rounded-xl bg-brand/5 p-3 font-semibold">
+          Total to collect <PrivateAmount key={total} amount={total.toLocaleString("en-IN")} label="total to collect"/>
+        </div>
       </>}
       {children}
     </fieldset>}
